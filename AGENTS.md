@@ -2,6 +2,13 @@
 
 Read this first. Then `README.md` for the full manual.
 
+**Desktop programme (Stage A gate):** the multi-agent transform to a PySide6
+desktop VPN client is governed by `docs/architecture/` (SYSTEM_ARCHITECTURE,
+INTERFACE_CONTRACTS, DECISIONS, REPOSITORY_AUDIT, COMPONENT_MAP, DATA_FLOW),
+`docs/agents/` (assignments + integration status), `docs/qa/TEST_STRATEGY.md`
+and `docs/security/THREAT_MODEL.md`. Do not start large-scale implementation
+until the Stage B contracts/ADR-003 engine decision are approved.
+
 ## What this is
 A local Windows app that **collects, validates, de-duplicates, organizes and
 exports** authorized/public `.ovpn` files into SQLite + a filed library.
