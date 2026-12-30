@@ -1,0 +1,32 @@
+{
+  "schedule": {
+    "incremental_interval_hours": 6,
+    "incremental_start_time": "08:00",
+    "daily_time": "03:00",
+    "weekly_day": "SUN",
+    "weekly_time": "04:00",
+    "in_app_auto_update": true
+  },
+  "retention": {
+    "db_backups": 10,
+    "logs_days": 30,
+    "reports_days": 90
+  },
+  "http": {
+    "timeout_sec": 30,
+    "max_retries": 3,
+    "backoff_base_sec": 1.0
+  },
+  "safety": {
+    "max_file_mb": 2,
+    "max_zip_mb": 50,
+    "max_zip_entries": 5000
+  },
+  "dashboard": {
+    "page_title": "OVPN Manager",
+    "page_size": 50
+  },
+  "export": {
+    "default_folder": "exports"
+  }
+}
