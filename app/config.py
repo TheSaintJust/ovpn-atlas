@@ -47,6 +47,7 @@ DEFAULT_SETTINGS = {
     "safety": {"max_file_mb": 2, "max_zip_mb": 50, "max_zip_entries": 5000},
     "dashboard": {"page_title": "OVPN Manager", "page_size": 50},
     "export": {"default_folder": "exports"},
+    "profiles": {"max_age_days": 0},
 }
 
 
