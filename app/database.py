@@ -7,9 +7,12 @@ Historical rows are never deleted by this layer.
 """
 import json
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 from app.config import Config, now_iso
+
+SCHEMA_VERSION = 2  # desktop programme schema (lifecycle/trust/history additions)
 
 VALIDATION_STATUSES = ("valid", "warning", "invalid")
 ARCHIVE_STATUSES = ("archived", "superseded", "missing")
@@ -26,6 +29,7 @@ class Database:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.execute("PRAGMA journal_mode = WAL")
+        self.conn.execute("PRAGMA busy_timeout = 5000")
         self.init_schema()
 
     def close(self):
@@ -126,6 +130,68 @@ class Database:
             """
         )
         self.conn.commit()
+        self.migrate()
+
+    # -- migrations (ADR-006: additive only, backup before migrate) -------
+    def _user_version(self):
+        return int(self.conn.execute("PRAGMA user_version").fetchone()[0])
+
+    def migrate(self):
+        current = self._user_version()
+        if current >= SCHEMA_VERSION:
+            return False
+        has_data = self.conn.execute(
+            "SELECT (SELECT COUNT(*) FROM configurations) + (SELECT COUNT(*) FROM sources)").fetchone()[0] > 0
+        if has_data:
+            backups = self.path.parent / "backups"
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+            self.backup(backups / f"pre-migration-v{current}-{stamp}.db")
+        self._migrate_to_v2()
+        self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        self.conn.commit()
+        return True
+
+    def _migrate_to_v2(self):
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(configurations)").fetchall()}
+        additions = [
+            ("lifecycle_state", "ALTER TABLE configurations ADD COLUMN lifecycle_state TEXT NOT NULL DEFAULT 'downloaded'"),
+            ("trust_tier", "ALTER TABLE configurations ADD COLUMN trust_tier TEXT NOT NULL DEFAULT 'unknown'"),
+            ("last_connection_at", "ALTER TABLE configurations ADD COLUMN last_connection_at TEXT"),
+            ("connection_successes", "ALTER TABLE configurations ADD COLUMN connection_successes INTEGER NOT NULL DEFAULT 0"),
+            ("connection_failures", "ALTER TABLE configurations ADD COLUMN connection_failures INTEGER NOT NULL DEFAULT 0"),
+        ]
+        with self.conn:
+            for name, ddl in additions:
+                if name not in cols:
+                    self.conn.execute(ddl)
+            self.conn.execute(
+                """CREATE TABLE IF NOT EXISTS policy_confirmations (
+                       id INTEGER PRIMARY KEY,
+                       config_id INTEGER NOT NULL REFERENCES configurations(id),
+                       sha256 TEXT NOT NULL,
+                       decision TEXT NOT NULL,
+                       note TEXT DEFAULT '',
+                       acknowledged_at TEXT NOT NULL
+                   )""")
+            self.conn.execute(
+                """CREATE TABLE IF NOT EXISTS connection_history (
+                       id INTEGER PRIMARY KEY,
+                       config_id INTEGER REFERENCES configurations(id),
+                       identity_key TEXT DEFAULT '',
+                       started_at TEXT,
+                       ended_at TEXT,
+                       outcome TEXT NOT NULL,
+                       final_state TEXT DEFAULT '',
+                       error TEXT DEFAULT '',
+                       external_ip TEXT DEFAULT '',
+                       assigned_ip TEXT DEFAULT ''
+                   )""")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS idx_cfg_lifecycle ON configurations(lifecycle_state)")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS idx_cfg_trust ON configurations(trust_tier)")
+            # backfill pre-existing rows: valid/warning were validated by the collector; invalid stayed downloaded
+            self.conn.execute(
+                """UPDATE configurations SET lifecycle_state='validated'
+                   WHERE lifecycle_state='downloaded' AND validation_status<>'invalid'""")
 
     # -- sources ---------------------------------------------------------
     def sync_sources(self, sources):
@@ -255,12 +321,14 @@ class Database:
 
         existing = self.get_by_hash(sha)
         if existing is None:
+            lifecycle_value = record.get("lifecycle_state") or (
+                "downloaded" if record.get("validation_status") == "invalid" else "validated")
             cur = self.conn.execute(
                 """INSERT INTO configurations(sha256,filename,country_code,country_name,provider,source_id,
                    source_name,identity_key,validation_status,validation_messages,archive_status,
                    archive_path,library_path,ping,speed,file_size,supersedes_id,first_seen_at,last_seen_at,
-                   created_at,updated_at)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   created_at,updated_at,lifecycle_state)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (sha, record.get("filename", ""), record.get("country_code", ""),
                  record.get("country_name", ""), record.get("provider", ""), source_id,
                  record.get("source_name", ""), identity_key,
@@ -269,7 +337,7 @@ class Database:
                  "archived", record.get("archive_path", ""), record.get("library_path", ""),
                  int(record.get("ping") or 0), int(record.get("speed") or 0),
                  int(record.get("file_size") or 0),
-                 prev_current["id"] if prev_current else None, now, now, now, now))
+                 prev_current["id"] if prev_current else None, now, now, now, now, lifecycle_value))
             config_id = cur.lastrowid
             outcome = "changed" if prev_current else "new"
         else:
@@ -418,11 +486,64 @@ class Database:
             out.append(d)
         return out, total
 
+    def search_profiles(self, country_codes=(), providers=(), source_keys=(), text="",
+                        validation_status="", archive_status="", lifecycle="",
+                        sort="newest", limit=50, offset=0):
+        """Multi-value profile search for ServerQueryService (CONTRACTS §8)."""
+        where, params = [], []
+        codes = [str(c).upper() for c in (country_codes or []) if str(c).strip()]
+        if codes:
+            where.append("c.country_code IN (%s)" % ",".join("?" * len(codes)))
+            params += codes
+        provs = [str(p) for p in (providers or []) if str(p).strip()]
+        if provs:
+            where.append("c.provider IN (%s)" % ",".join("?" * len(provs)))
+            params += provs
+        srcs = [str(s) for s in (source_keys or []) if str(s).strip()]
+        if srcs:
+            where.append("(s.source_key IN (%s) OR c.source_name IN (%s))"
+                         % (",".join("?" * len(srcs)), ",".join("?" * len(srcs))))
+            params += srcs + srcs
+        if text:
+            where.append("(c.filename LIKE ? OR c.sha256 LIKE ? OR c.identity_key LIKE ?)")
+            params += [f"%{text}%"] * 3
+        if validation_status:
+            where.append("c.validation_status=?")
+            params.append(validation_status)
+        if archive_status:
+            where.append("c.archive_status=?")
+            params.append(archive_status)
+        if lifecycle:
+            where.append("c.lifecycle_state=?")
+            params.append(lifecycle)
+        wsql = (" WHERE " + " AND ".join(where)) if where else ""
+        base = "FROM configurations c LEFT JOIN sources s ON s.id=c.source_id"
+        total = self.conn.execute(f"SELECT COUNT(*) AS n {base}{wsql}", params).fetchone()["n"]
+        orders = dict(SORTS)
+        orders["ranked"] = ("CASE WHEN c.ping>0 THEN 0 ELSE 1 END, c.ping ASC, "
+                            "c.speed DESC, c.last_seen_at DESC, c.id DESC")
+        order = orders.get(sort, SORTS["newest"])
+        rows = self.conn.execute(
+            f"""SELECT c.*, s.source_key AS joined_source_key, s.name AS joined_source_name
+                {base}{wsql} ORDER BY {order} LIMIT ? OFFSET ?""",
+            params + [int(limit), int(offset)]).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            try:
+                d["validation_messages"] = json.loads(d.get("validation_messages") or "[]")
+            except Exception:
+                d["validation_messages"] = []
+            out.append(d)
+        return out, total
+
     def get_configs_by_ids(self, ids):
         ids = [int(i) for i in (ids or [])]
         if not ids:
             return []
-        q = "SELECT * FROM configurations WHERE id IN (%s)" % ",".join("?" * len(ids))
+        q = ("SELECT c.*, s.source_key AS joined_source_key, s.name AS joined_source_name "
+             "FROM configurations c LEFT JOIN sources s ON s.id=c.source_id "
+             "WHERE c.id IN (%s)") % ",".join("?" * len(ids))
         rows = self.conn.execute(q, ids).fetchall()
         by_id = {}
         for r in rows:

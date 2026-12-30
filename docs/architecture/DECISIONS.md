@@ -15,16 +15,16 @@ passes the Stage F exit criteria (all pages wired, no dead controls).
 PySide6 is an **optional desktop dependency** (`requirements-desktop.txt`)
 so headless collection/CI stays light and unaffected.
 
-## ADR-003 — VPN engine selection requires an evaluation spike (Accepted, decision pending)
-Candidates: OpenVPN Community engine vs OpenVPN 3 core/CLI.
-Stage C must evaluate, with evidence: Windows service/privilege model,
-management interface, licensing for redistribution (preliminary expectation
-to verify: Community GPLv2, OpenVPN 3 core MPLv2 — **do not bundle either
-engine in an installer until licence terms are reviewed**), DCO/Wintun
-driver implications, and unattended operation.
-Until then: development integrates against a **locally installed** engine
-only, behind the `VPNEngine` protocol (CONTRACTS §5), so the choice cannot
-break the UI or profile layers.
+## ADR-003 — VPN engine: Community adapter first, no bundling (Decided 2026-12-30, spike evidence in docs/vpn-engine/ENGINE_EVALUATION.md)
+Evidence from official sources: OpenVPN Community is GPLv2 (+OpenSSL
+exception); OpenVPN 3 core is AGPLv3-or-MPLv2. Decision: Stage D implements
+the Community adapter (management interface, separate process, locally
+installed engine). **No engine is bundled** in installers until licence,
+source-offer, and trademark review is complete; the OpenVPN 3 (MPLv2)
+path is the only future bundling candidate and stays deferred behind the
+same `VPNEngine` protocol. Privilege model (Interactive Service preferred
+over an elevated helper; never elevate the whole GUI) is a Stage D design
+task requiring Security sign-off.
 
 ## ADR-004 — No automatic connections (Accepted)
 Newly discovered profiles are never auto-connected. Eligibility requires

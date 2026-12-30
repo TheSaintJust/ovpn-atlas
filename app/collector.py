@@ -16,6 +16,7 @@ from app import source_manager
 from app.categorizer import categorize, sanitize_component
 from app.config import now_iso
 from app.deduplicator import archive_filename, collision_safe_name, sha256_bytes, sha256_file
+from app.profile_manager.storage import ArchiveStore
 from app.source_manager import HttpClient
 from app.validator import validate_bytes
 
@@ -77,6 +78,7 @@ class CollectionEngine:
             timeout_sec=int(config.get("http.timeout_sec", 30)),
             max_retries=int(config.get("http.max_retries", 3)),
             backoff_base_sec=float(config.get("http.backoff_base_sec", 1.0)))
+        self.archive_store = ArchiveStore(config.paths)
 
     # -- helpers ---------------------------------------------------------
     def _progress(self, **kw):
@@ -124,39 +126,11 @@ class CollectionEngine:
             log.warning("Database backup failed: %s", e)
             return None
 
-    def _store_bytes(self, target: Path, data: bytes):
-        target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_name(target.name + ".tmp")
-        tmp.write_bytes(data)
-        tmp.replace(target)
-
     def _store_archive(self, source_key, filename, data, sha):
-        directory = self.cfg.paths.archive_dir / sanitize_component(source_key, "source")
-        directory.mkdir(parents=True, exist_ok=True)
-        name = archive_filename(filename, sha)
-        target = directory / name
-        if target.exists():
-            if sha256_file(target) == sha:
-                return target.relative_to(self.cfg.paths.root).as_posix()
-            name = f"{target.stem}.{sha[:16]}.ovpn"
-            target = directory / name
-            if target.exists() and sha256_file(target) == sha:
-                return target.relative_to(self.cfg.paths.root).as_posix()
-        self._store_bytes(target, data)
-        return target.relative_to(self.cfg.paths.root).as_posix()
+        return self.archive_store.store_archive(source_key, filename, data, sha)
 
     def _store_library(self, category, data, sha):
-        target = self.cfg.paths.configurations_dir / category.library_relpath
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if target.exists():
-            if sha256_file(target) == sha:
-                return target.relative_to(self.cfg.paths.root).as_posix()
-            name = collision_safe_name(target.name, sha, lambda n: (target.parent / n).exists())
-            target = target.parent / name
-            if target.exists() and sha256_file(target) == sha:
-                return target.relative_to(self.cfg.paths.root).as_posix()
-        self._store_bytes(target, data)
-        return target.relative_to(self.cfg.paths.root).as_posix()
+        return self.archive_store.store_library(category, data, sha)
 
     # -- main entry --------------------------------------------------------
     def collect(self, job_type="incremental", force=False, source_keys=None):

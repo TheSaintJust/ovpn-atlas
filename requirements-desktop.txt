@@ -1,0 +1,3 @@
+# Desktop UI dependencies (optional; headless collection does not need these).
+# Pinned to the versions installed and smoke-tested during Stage B (2026-12-30).
+PySide6==6.12.1

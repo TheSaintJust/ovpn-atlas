@@ -8,8 +8,8 @@ single authoritative status; agent reports feed into it, never replace it.
 | Stage | Scope | Status | Exit evidence |
 |---|---|---|---|
 | A — Repository audit | Inventory, baseline, debt, risks | **Complete (this pack)** | REPOSITORY_AUDIT.md; 39/39 tests; CI green (3.12+3.13) |
-| B — Architecture spec | Contracts, ADRs, engine evaluation spike, security policy | **In review** | INTERFACE_CONTRACTS + DECISIONS written; **blocker: engine licence/privilege spike not yet run** |
-| C — Foundation | `app/core`, migrations, ProfileService extraction | Not started | Gate: existing 39 tests green + new lifecycle/migration tests |
+| B — Architecture spec | Contracts, ADRs, engine evaluation spike, security policy | **Complete (conditional)** | ADR-003 decided from official licence evidence (docs/vpn-engine/ENGINE_EVALUATION.md); PySide6 6.12.1 dev-installed; bundling blocked pending licence review |
+| C — Foundation | `app/core`, migrations, ProfileService extraction | **Complete** | 52/52 tests (39 preserved + 13 new: migrations, lifecycle/policy, server query, core); live DB migrated v0→v2 with backup, 100 rows backfilled |
 | D — VPN engine | Adapter, state machine, auth, monitor | Not started | Gate: real verified connect/disconnect on locally installed engine |
 | E — Desktop UI | PySide6 pages on contracts | Not started | Gate: all controls wired, UI never blocks |
 | F — System integration | Update-during-connection, notifications, restart recovery | Not started | Gate: scenario tests green |
@@ -31,7 +31,7 @@ single authoritative status; agent reports feed into it, never replace it.
 | 9 | Authentication handled securely | ⛔ Not started | Design ADR-005 only; Credential Manager impl is Stage D/G |
 | 10 | All navigation and controls work (desktop) | ⛔ Not started | PySide6 not installed; Streamlit UI works but is the legacy surface |
 | 11 | Background operations do not freeze the UI | ⚠️ Partial | Headless jobs are independent ✅; Streamlit page jobs block the session ⚠️ → fixed by desktop workers (Stage E) |
-| 12 | Untrusted profile execution is controlled | ⚠️ Partial | v1 never executes profiles + validator warnings ✅; enforcing Policy engine is Stage D/G |
+| 12 | Untrusted profile execution is controlled | ⚠️ Partial | Policy engine implemented + tested (exec BLOCK, SHA-bound confirmation) ✅; engine-side enforcement arrives with Stage D |
 | 13 | Credential leakage tests pass | ⚠️ Partial | Metadata-secrecy test ✅; credential-store tests don't exist yet |
 | 14 | DNS and IPv6 protection is tested | ⛔ Not started | Diagnostics designed (CONTRACTS §7); kill-switch deferred (ADR-008) |
 | 15 | Interrupted operations recover safely | ⚠️ Partial | Collection recovery tested ✅; connection-restart reconciliation is Stage F |
@@ -47,8 +47,10 @@ The v1.1.0 collector release remains operational and unaffected.
    and management interface. No bundling until decided.
 2. **No OpenVPN engine installed** on this machine — Stage D's exit gate
    (real verified connection) cannot be evidenced until an engine is installed.
-3. **PySide6 not installed** — needed for Stage C/E dev environment
-   (`requirements-desktop.txt` will pin the evaluated version).
+3. ~~**PySide6 not installed**~~ — resolved in Stage B: PySide6 6.12.1
+   installed in `.venv`, offscreen smoke-tested, pinned in
+   `requirements-desktop.txt`. Remaining Stage D prerequisite is the
+   OpenVPN engine install (blocker 2).
 
 ## Technical debt & security issues
 
@@ -59,5 +61,6 @@ release-blocking for the existing v1.1.0.
 
 ## Work-in-progress next (on approval)
 
-Stage B spike (engine evaluation, ~1 session) → Stage C foundation.
-No desktop/VPN code will be written before these contracts are approved.
+Stage D — VPN engine: install OpenVPN Community locally, implement the
+`app/vpn` adapter + connection service against CONTRACTS §5, prove a real
+verified connect/disconnect. Desktop UI (Stage E) follows on those contracts.

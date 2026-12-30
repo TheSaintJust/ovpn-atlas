@@ -9,6 +9,9 @@
   adapters (mocked), collector E2E (dedupe/changed/missing/invalid/lock/
   interrupted), scheduler due-logic, reporter secrecy, dashboard helpers,
   Streamlit AppTest.
+- Stage C addition (**52 total**): schema migrations (v1→v2, backup,
+  idempotent), profile lifecycle + eligibility, SecurityPolicy decisions,
+  server query, core models/settings/registry.
 - **Gate rule:** the 39 tests are never weakened or deleted to make a
   change pass; refactors keep them green byte-for-behaviour.
 
