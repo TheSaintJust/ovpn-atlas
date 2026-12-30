@@ -17,6 +17,7 @@ import streamlit as st
 from app import collector as collector_mod
 from app import reporter, scheduler as scheduler_mod
 from app.config import Config
+from app import __version__ as APP_VERSION
 from app.database import Database
 from app.source_manager import HttpClient, load_adapter, load_sources, save_sources, upsert_source_list, remove_source_list, validate_source
 
@@ -484,12 +485,19 @@ def page_settings(cfg, db):
 
 
 def main_app():
-    st.set_page_config(page_title="OVPN Manager", layout="wide")
+    icon_path = Path(__file__).resolve().parent.parent / "assets" / "icon.png"
+    st.set_page_config(page_title="OVPN Atlas", page_icon=str(icon_path) if icon_path.exists() else "🧭",
+                       layout="wide")
+    try:
+        if icon_path.exists():
+            st.logo(str(icon_path))
+    except Exception:
+        pass
     cfg = get_config()
     start_inapp_scheduler(cfg)
-    st.sidebar.title("OVPN Manager")
+    st.sidebar.title("OVPN Atlas")
     page = st.sidebar.radio("Section", PAGES)
-    st.sidebar.caption(f"Storage: {cfg.paths.root}")
+    st.sidebar.caption(f"v{APP_VERSION} · Storage: {cfg.paths.root}")
     st.sidebar.caption("Collects and organizes only — never connects to VPN servers.")
     if st.sidebar.button("Collect now"):
         show_run_result(run_job(cfg, "incremental"))

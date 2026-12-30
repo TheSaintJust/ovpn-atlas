@@ -18,4 +18,4 @@ def test_dashboard_script_runs(project, monkeypatch):
     assert not at.exception, f"Dashboard raised: {[str(e.value) for e in at.exception]}"
     # Overview page (default) renders metric widgets
     assert len(at.metric) >= 1
-    assert any("OVPN Manager" in (el.value or "") for el in at.sidebar.title)
+    assert any("OVPN Atlas" in (el.value or "") for el in at.sidebar.title)
